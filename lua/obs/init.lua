@@ -174,6 +174,12 @@ function M.expand()
   end
 end
 
+local function reveal_location(directory, absolute, line)
+  local graph = read_graph(directory)
+  local path = vim.fs.relpath(directory, absolute)
+  return graph ~= nil and map.reveal(directory, graph, path, line)
+end
+
 local function reveal()
   local qf = vim.fn.getqflist({ items = 0, context = 0 })
   local context = qf.context
@@ -181,14 +187,48 @@ local function reveal()
   if type(context) ~= "table" or not context.obs_root or not item then
     return
   end
-  local directory = context.obs_root
-  local graph = read_graph(directory)
   local absolute = vim.api.nvim_buf_get_name(item.bufnr)
-  local path = vim.fs.relpath(directory, absolute)
-  if graph and map.reveal(directory, graph, path, item.lnum) then
+  if not reveal_location(context.obs_root, absolute, item.lnum) then
+    notify("No mapped symbol or component for this result", vim.log.levels.INFO)
+  end
+end
+
+-- Snacks picker when installed, quickfix otherwise.
+local function show_results(directory, items, query)
+  if #items == 0 then
+    notify("No search results")
     return
   end
-  notify("No mapped symbol or component for this result", vim.log.levels.INFO)
+  local ok, snacks = pcall(require, "snacks")
+  if not ok or type(snacks.picker) ~= "table" then
+    vim.fn.setqflist({}, " ", { title = "ObsSearch: " .. query, items = items, context = { obs_root = directory } })
+    vim.cmd.copen()
+    vim.keymap.set("n", "gm", reveal, { buffer = true, desc = "Reveal ObsSearch hit in map" })
+    return
+  end
+  local hits = {}
+  for _, item in ipairs(items) do
+    hits[#hits + 1] = { file = item.filename, pos = { item.lnum, item.col - 1 }, text = item.text }
+  end
+  snacks.picker.pick({
+    title = "ObsSearch: " .. query,
+    finder = function() return hits end,
+    format = "file",
+    win = {
+      list = { keys = { gm = { "obs_reveal", desc = "Reveal in map" } } },
+    },
+    actions = {
+      obs_reveal = function(picker, item)
+        if not item then
+          return
+        end
+        picker:close()
+        if not reveal_location(directory, item.file, item.pos[1]) then
+          notify("No mapped symbol or component for this result", vim.log.levels.INFO)
+        end
+      end,
+    },
+  })
 end
 
 function M.search(question)
@@ -208,15 +248,7 @@ function M.search(question)
     end
     request(directory, prompts.search(input, component), "Searching " .. vim.fs.basename(directory) .. "…",
       function(value) return data.results(directory, value) end,
-      function(items)
-        vim.fn.setqflist({}, " ", { title = "ObsSearch: " .. input, items = items, context = { obs_root = directory } })
-        if #items == 0 then
-          notify("No search results")
-          return
-        end
-        vim.cmd.copen()
-        vim.keymap.set("n", "gm", reveal, { buffer = true, desc = "Reveal ObsSearch hit in map" })
-      end)
+      function(items) show_results(directory, items, input) end)
   end
   if question and question ~= "" then
     start(question)

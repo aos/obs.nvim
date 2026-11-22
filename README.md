@@ -1,10 +1,11 @@
 # obs.nvim
 
-Foldable repo maps and natural-language quickfix search for Neovim.
+Foldable repo maps and natural-language search for Neovim.
 
 > Warning: this is about as vibe-coded as possible, use at your own risk.
 
 **Requires:** Neovim 0.11+ and [Pi](https://pi.dev/) on PATH with a configured model. Cached maps open without Pi.
+**Optional:** [snacks.nvim](https://github.com/folke/snacks.nvim) shows `:ObsSearch` hits in a picker; without it they go to the quickfix list.
 
 ## Install
 
