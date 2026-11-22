@@ -5,7 +5,7 @@ Foldable repo maps and natural-language search for Neovim.
 > Warning: this is about as vibe-coded as possible, use at your own risk.
 
 **Requires:** Neovim 0.11+ and [Pi](https://pi.dev/) on PATH with a configured model. Cached maps open without Pi.
-**Optional:** [snacks.nvim](https://github.com/folke/snacks.nvim) shows `:ObsSearch` hits in a picker; without it they go to the quickfix list.
+**Optional:** [snacks.nvim](https://github.com/folke/snacks.nvim) shows search hits in a picker; without it they go to the quickfix list.
 
 ## Install
 
@@ -27,22 +27,26 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim), add this entry to your plu
 
 ## Usage
 
-1. Run `:ObsMap` to see the main components.
+1. Run `:Obs` to see the main components.
 2. Press `ge` on a component, then `zo` to open its details. Follow a link with `Ctrl-]`.
-3. Run `:ObsSearch Where is configuration loaded?` and press `Enter` on a quickfix result to open the source.
+3. Run `:Obs search Where is configuration loaded?` and press `Enter` on a Snacks or quickfix result to open the source.
 
 | Command or key | Action |
 | --- | --- |
-| `:ObsMap` | Open or build the map |
-| `ge` | Map component details (`○` = unmapped) |
+| `:Obs` | Open or build the map |
+| `:Obs expand` / `ge` | Map component details (`○` = unmapped) |
 | `zo` / `zc` | Open / close fold |
 | `K` | Inspect row |
 | `Ctrl-]` / `Ctrl-T` | Follow link / go back |
 | `gf` / `gF` | Open source file / jump to exact line |
-| `:ObsSearch <question>` | Search into quickfix; `gm` reveals a mapped hit |
-| `:ObsMapRefresh` | Keep the old map visible until the new overview is ready |
-| `:ObsCancel` | Cancel request |
+| `:Obs search <question>` | Search in Snacks or quickfix; `K` shows a Snacks result note, `gm` reveals a mapped hit |
+| `:Obs refresh` | Keep the old map visible until the new overview is ready |
+| `:Obs cancel` | Cancel request |
 
 Links: `c` calls, `u` uses, `r` references, `i` imports.
+
+`:Obs search` uses the cached map as a hint, not a limit.
+
+Maps live in Neovim's cache under `obs/<parent>-<repo>-<hash>.json`.
 
 Pi uses read-only tools, not a sandbox. Your model provider receives code Pi reads.

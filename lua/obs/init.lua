@@ -16,7 +16,14 @@ local function root()
 end
 
 local function cache_path(directory)
-  return vim.fn.stdpath("cache") .. "/obs/" .. vim.fn.sha256(directory) .. ".json"
+  local parent = vim.fs.basename(vim.fs.dirname(directory) or "")
+  local name = parent .. "-" .. vim.fs.basename(directory)
+  name = name:gsub("[^%w._-]+", "-"):gsub("^[-._]+", ""):sub(1, 96)
+  if name == "" then
+    name = "repo"
+  end
+  local hash = vim.fn.sha256(directory):sub(1, 12)
+  return vim.fn.stdpath("cache") .. "/obs/" .. name .. "-" .. hash .. ".json"
 end
 
 local function read_graph(directory)
@@ -66,7 +73,7 @@ end
 
 local function request(directory, prompt, progress, validate, finish, indicator)
   if pending[directory] then
-    notify("A request is already running. Use :ObsCancel to stop it.", vim.log.levels.WARN)
+    notify("A request is already running. Use :Obs cancel to stop it.", vim.log.levels.WARN)
     return
   end
   local job = {}
@@ -136,7 +143,7 @@ local function refresh(directory, previous)
     function(graph)
       save_graph(directory, graph)
       notify("Map ready")
-    end, { header = status })
+    end, { header = status, building = not previous })
 end
 
 function M.refresh()
@@ -157,7 +164,7 @@ function M.expand()
   local directory, id = map.current_root(), map.component()
   local graph = directory and read_graph(directory)
   if not graph or not id then
-    notify("Put the cursor on a component in :ObsMap.", vim.log.levels.WARN)
+    notify("Put the cursor on a component in the Obs map.", vim.log.levels.WARN)
     return
   end
   local components = data.components(graph)
@@ -195,29 +202,48 @@ end
 
 -- Snacks picker when installed, quickfix otherwise.
 local function show_results(directory, items, query)
+  local title = "Obs search: " .. query
   if #items == 0 then
     notify("No search results")
     return
   end
   local ok, snacks = pcall(require, "snacks")
   if not ok or type(snacks.picker) ~= "table" then
-    vim.fn.setqflist({}, " ", { title = "ObsSearch: " .. query, items = items, context = { obs_root = directory } })
+    vim.fn.setqflist({}, " ", { title = title, items = items, context = { obs_root = directory } })
     vim.cmd.copen()
-    vim.keymap.set("n", "gm", reveal, { buffer = true, desc = "Reveal ObsSearch hit in map" })
+    vim.keymap.set("n", "gm", reveal, { buffer = true, desc = "Reveal Obs search hit in map" })
     return
   end
   local hits = {}
   for _, item in ipairs(items) do
-    hits[#hits + 1] = { file = item.filename, pos = { item.lnum, item.col - 1 }, text = item.text }
+    hits[#hits + 1] = {
+      file = item.filename,
+      pos = { item.lnum, item.col - 1 },
+      text = item.text,
+    }
   end
   snacks.picker.pick({
-    title = "ObsSearch: " .. query,
+    title = title,
     finder = function() return hits end,
     format = "file",
+    focus = "list",
     win = {
-      list = { keys = { gm = { "obs_reveal", desc = "Reveal in map" } } },
+      list = { keys = {
+        K = { "obs_note", desc = "Show result note" },
+        gm = { "obs_reveal", desc = "Reveal in map" },
+      } },
     },
     actions = {
+      obs_note = function(_, item)
+        if item then
+          vim.lsp.util.open_floating_preview({ item.text }, "plaintext", {
+            border = "rounded",
+            focusable = false,
+            wrap = true,
+            max_width = math.min(72, vim.api.nvim_win_get_width(0)),
+          })
+        end
+      end,
       obs_reveal = function(picker, item)
         if not item then
           return
@@ -233,27 +259,19 @@ end
 
 function M.search(question)
   local directory, id = root(), map.component()
-  local component
-  if id then
-    for _, entry in ipairs(data.components(read_graph(directory))) do
-      if entry.id == id then
-        component = entry
-        break
-      end
-    end
-  end
   local function start(input)
     if not input or vim.trim(input) == "" then
       return
     end
-    request(directory, prompts.search(input, component), "Searching " .. vim.fs.basename(directory) .. "…",
+    local components = data.components(read_graph(directory))
+    request(directory, prompts.search(input, components, id), "Searching " .. vim.fs.basename(directory) .. "…",
       function(value) return data.results(directory, value) end,
       function(items) show_results(directory, items, input) end)
   end
   if question and question ~= "" then
     start(question)
   else
-    vim.ui.input({ prompt = "ObsSearch: " }, start)
+    vim.ui.input({ prompt = "Obs search: " }, start)
   end
 end
 

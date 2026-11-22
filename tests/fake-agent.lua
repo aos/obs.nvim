@@ -54,15 +54,17 @@ elseif prompt:find("Task: details", 1, true) then
     { from = "src/main.zig::start", relation = "calls", label = "callback()", location = loc("src/main.zig", 4) },
   } }
 else
-  if prompt:find("cancel me", 1, true) then
+  local question = vim.json.decode(assert(prompt:match("\nQuestion: ([^\n]+)")))
+  if question:find("cancel me", 1, true) then
     vim.fn.writefile({ "ready" }, ".agent-running")
     vim.wait(5000, function() return false end)
-  elseif prompt:find("malformed", 1, true) then
+  elseif question:find("malformed", 1, true) then
     io.write("not json")
     return
   end
   assert(prompt:find("Task: search", 1, true), "unknown task")
-  local path = prompt:find("outside", 1, true) and "../outside.txt" or "src/main.zig"
+  vim.fn.writefile({ prompt:match("Cached map hints: ([^\n]+)") or "" }, ".search-hints")
+  local path = question:find("outside", 1, true) and "../outside.txt" or "src/main.zig"
   result = { results = { { location = loc(path, 3), note = "The helper call" } } }
 end
 

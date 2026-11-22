@@ -43,7 +43,7 @@ local function node_name(node)
   return node.id:match("::(%S+)$") or (node.label:gsub(" — .+$", ""))
 end
 
-local function render(root, graph)
+local function render(root, graph, building)
   local lines, rows, by_id, by_key = {}, {}, {}, {}
   local function append(line, row)
     row = row or {}
@@ -60,7 +60,9 @@ local function render(root, graph)
 
   append("OBS  " .. vim.fs.basename(root) .. "  [agent map]")
   if not graph then
-    append("No saved map. :ObsMapRefresh builds the overview.")
+    if not building then
+      append("No saved map. Run :Obs refresh to retry.")
+    end
     return lines, rows, by_id, by_key
   elseif #graph.nodes == 0 then
     append("No components mapped.")
@@ -162,31 +164,6 @@ local function render(root, graph)
   return lines, rows, by_id, by_key
 end
 
-function M.spinner(root, indicator, frame)
-  local state = maps[root]
-  if not state then
-    return
-  end
-  if frame and indicator.header then
-    api.nvim_buf_set_extmark(state.buf, progress_ns, 0, 0, {
-      id = 1,
-      virt_text = { { "  " .. frame .. " " .. indicator.header, "DiagnosticInfo" } },
-      virt_text_pos = "eol",
-    })
-    return
-  end
-  local line = frame and state.by_id[indicator.component]
-  if line then
-    api.nvim_buf_set_extmark(state.buf, progress_ns, line - 1, state.rows[line].marker_col, {
-      id = 1,
-      virt_text = { { frame, "DiagnosticInfo" } },
-      virt_text_pos = "overlay",
-    })
-  else
-    api.nvim_buf_del_extmark(state.buf, progress_ns, 1)
-  end
-end
-
 function M.fold(lnum)
   local state = current()
   local row = state and state.rows[lnum]
@@ -229,8 +206,9 @@ local function apply(state, graph)
     end)
   end
 
+  state.has_graph = graph ~= nil
   local lines
-  lines, state.rows, state.by_id, state.by_key = render(state.root, graph)
+  lines, state.rows, state.by_id, state.by_key = render(state.root, graph, state.building)
   vim.bo[state.buf].modifiable = true
   api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
   vim.bo[state.buf].modifiable = false
@@ -264,6 +242,37 @@ local function apply(state, graph)
       saved.view.topline = state.by_key[saved.top] or math.min(saved.view.topline, #lines)
       vim.fn.winrestview(saved.view)
     end)
+  end
+end
+
+function M.spinner(root, indicator, frame)
+  local state = maps[root]
+  if not state then
+    return
+  end
+  local header = frame and indicator.header
+  local building = not state.has_graph and frame ~= nil and indicator.building == true
+  if (state.building or false) ~= building then
+    state.building = building
+    apply(state, nil)
+  end
+  if header then
+    api.nvim_buf_set_extmark(state.buf, progress_ns, 0, 0, {
+      id = 1,
+      virt_text = { { "  " .. frame .. " " .. header, "DiagnosticInfo" } },
+      virt_text_pos = "eol",
+    })
+    return
+  end
+  local line = frame and state.by_id[indicator.component]
+  if line then
+    api.nvim_buf_set_extmark(state.buf, progress_ns, line - 1, state.rows[line].marker_col, {
+      id = 1,
+      virt_text = { { frame, "DiagnosticInfo" } },
+      virt_text_pos = "overlay",
+    })
+  else
+    api.nvim_buf_del_extmark(state.buf, progress_ns, 1)
   end
 end
 
@@ -345,7 +354,7 @@ local function create(root)
   vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].filetype = "obs"
   vim.keymap.set("n", "<C-]>", follow, { buffer = buf, desc = "Follow map link" })
-  vim.keymap.set("n", "ge", "<Cmd>ObsExpand<CR>", { buffer = buf, desc = "Map the component" })
+  vim.keymap.set("n", "ge", "<Cmd>Obs expand<CR>", { buffer = buf, desc = "Map the component" })
   vim.keymap.set("n", "gf", function() source(false) end, { buffer = buf, desc = "Open source file" })
   vim.keymap.set("n", "gF", function() source(true) end, { buffer = buf, desc = "Jump to source location" })
   vim.keymap.set("n", "K", inspect, { buffer = buf, desc = "Inspect map row" })

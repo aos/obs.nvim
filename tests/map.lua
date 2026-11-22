@@ -1,6 +1,6 @@
 local api = vim.api
 local tmp = vim.fn.tempname()
-local root = tmp .. "/repo"
+local root = tmp .. "/Work Space/My Repo"
 local obs = require("obs")
 local fake = vim.fs.normalize(vim.fn.getcwd() .. "/tests/fake-agent.lua")
 
@@ -9,10 +9,15 @@ local function run()
   vim.fn.mkdir(root .. "/src", "p")
   vim.fn.writefile({ "fn helper() void {}", "fn start() void {", "    helper();", "}" }, root .. "/src/main.zig")
   vim.fn.writefile({ "{ enable = true; }" }, root .. "/config.nix")
-  vim.fn.writefile({ "1", "2", "3" }, tmp .. "/outside.txt")
+  vim.fn.writefile({ "1", "2", "3" }, vim.fs.dirname(root) .. "/outside.txt")
   vim.opt.runtimepath:prepend(vim.fn.getcwd())
   vim.cmd.cd(root)
   vim.cmd.runtime("plugin/obs.lua")
+  assert(vim.deep_equal(vim.fn.getcompletion("Obs ", "cmdline"), { "cancel", "expand", "refresh", "search" }))
+  assert(vim.deep_equal(vim.fn.getcompletion("Obs re", "cmdline"), { "refresh" }))
+  assert(#vim.fn.getcompletion("Obs search ", "cmdline") == 0)
+  assert(not pcall(vim.cmd.Obs, "unknown"))
+  assert(not pcall(vim.cmd.Obs, "refresh extra"))
   local command = { vim.v.progpath, "--headless", "-u", "NONE", "-l", fake }
   obs.setup({ command = command })
 
@@ -32,17 +37,47 @@ local function run()
     end
   end
 
-  vim.fn.writefile({ "" }, root .. "/.repair-overview")
-  vim.cmd.ObsMap()
+  local cache_dir = vim.fn.stdpath("cache") .. "/obs"
+  local hash = vim.fn.sha256(vim.uv.fs_realpath(root))
+  local legacy = cache_dir .. "/" .. hash .. ".json"
+  local legacy_lines = { '{"version":2,"nodes":[],"edges":[]}' }
+  vim.fn.mkdir(cache_dir, "p")
+  vim.fn.writefile(legacy_lines, legacy)
+
+  vim.cmd.Obs()
   local buf = api.nvim_get_current_buf()
+  local function check_retry_hint()
+    assert(not spinner_text(buf, 1), "build spinner remained")
+    local hint = api.nvim_buf_get_lines(buf, 1, 2, false)[1]
+    assert(hint and hint:find(":Obs refresh to retry", 1, true), "retry hint is missing")
+  end
+
+  assert(api.nvim_buf_line_count(buf) == 1, "retry hint is visible while building")
+  vim.cmd.Obs("cancel")
+  check_retry_hint()
+
+  obs.setup({ command = { root .. "/missing-agent" } })
+  vim.cmd.Obs("refresh")
+  assert(#errors == 1, "agent start failure was not reported")
+  check_retry_hint()
+  errors = {}
+
+  obs.setup({ command = command })
+  vim.fn.writefile({ "" }, root .. "/.repair-overview")
+  vim.cmd.Obs()
+  assert(api.nvim_buf_line_count(buf) == 1, "retry hint is visible after restarting the build")
   local initial = assert(spinner_text(buf, 1), "build spinner did not start")
   assert(initial:find("Building map…", 1, true))
   assert(vim.wait(5000, function()
     local text = spinner_text(buf, 1)
     return text and text ~= initial
   end), "build spinner did not animate during retry")
+  assert(api.nvim_buf_line_count(buf) == 1, "retry hint is visible during the retry")
   assert(vim.wait(5000, function() return api.nvim_buf_line_count(buf) > 2 or #errors > 0 end), "map did not load")
   assert(not spinner_text(buf, 1), "build spinner remained after success")
+  local cache = cache_dir .. "/Work-Space-My-Repo-" .. hash:sub(1, 12) .. ".json"
+  assert(vim.uv.fs_stat(cache), "named cache was not written")
+  assert(vim.deep_equal(vim.fn.readfile(legacy), legacy_lines), "legacy cache was changed")
   assert(#errors == 0, errors[1])
   assert(vim.deep_equal(vim.fn.readfile(root .. "/.overview-attempts"), { "initial", "repair" }))
   vim.fn.delete(root .. "/.repair-overview")
@@ -61,8 +96,12 @@ local function run()
     api.nvim_feedkeys(vim.keycode(keys), "xt", false)
   end
 
-  local function check_hover(expected)
-    key("K")
+  local function check_hover(expected, open)
+    if open then
+      open()
+    else
+      key("K")
+    end
     assert(api.nvim_get_current_buf() == buf, "hover took focus")
     for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
       if api.nvim_win_get_config(win).relative ~= "" then
@@ -110,7 +149,7 @@ local function run()
   key("ge")
   local frame = assert(spinner(), "spinner did not start")
   assert(vim.wait(5000, function() return spinner() ~= frame end), "spinner did not animate")
-  vim.cmd.ObsCancel()
+  vim.cmd.Obs("cancel")
   assert(not spinner() and line("Application ○"), "cancellation did not restore the marker")
 
   obs.setup({ command = command, timeout_ms = 400 })
@@ -148,30 +187,56 @@ local function run()
   assert(api.nvim_buf_get_name(0) == root .. "/src/main.zig", "source jump failed")
   assert(api.nvim_win_get_cursor(0)[1] == 3, "source line failed")
 
-  vim.cmd("ObsSearch where is the helper called?")
+  local question = "where is the helper called?"
+  local search = "Obs search " .. question
+  local uncached_prompt = require("obs.prompts").search(question, {})
+  assert(not uncached_prompt:find("Cached map hints:", 1, true))
+  local function search_hints()
+    return vim.json.decode(vim.fn.readfile(root .. "/.search-hints")[1])
+  end
+  local hints = { { name = "Application", path = "src" }, { name = "Configuration", path = "config.nix" } }
+  local original_snacks = package.loaded.snacks
+  package.loaded.snacks = {}
+  vim.cmd(search)
   assert(vim.wait(5000, function() return vim.bo.buftype == "quickfix" or #errors > 0 end), "search did not open")
   assert(#errors == 0, errors[1])
   local items = vim.fn.getqflist()
-  assert(#items == 1 and items[1].lnum == 3)
+  assert(#items == 1 and items[1].lnum == 3 and items[1].text == "The helper call")
+  assert(vim.deep_equal(search_hints(), hints), "search from source did not get compact map hints")
   key("gm")
   assert(api.nvim_get_current_buf() == buf and api.nvim_win_get_cursor(0)[1] == caller, "reveal failed")
 
+  local picker
+  package.loaded.snacks = { picker = { pick = function(opts) picker = opts end } }
+  vim.cmd(search)
+  assert(vim.wait(5000, function() return picker or #errors > 0 end), "picker did not open")
+  package.loaded.snacks = original_snacks
+  assert(#errors == 0, errors[1])
+  hints[1].selected = true
+  assert(vim.deep_equal(search_hints(), hints), "search from map did not mark the current component")
+  local hits = picker.finder()
+  assert(picker.format == "file" and picker.focus == "list" and #hits == 1)
+  assert(hits[1].file == root .. "/src/main.zig" and vim.deep_equal(hits[1].pos, { 3, 0 }))
+  assert(hits[1].text == "The helper call" and hits[1].comment == nil)
+  local note_action = picker.win.list.keys.K[1]
+  check_hover({ "The helper call" }, function() picker.actions[note_action](nil, hits[1]) end)
+
   local qf_id = vim.fn.getqflist({ id = 0 }).id
-  vim.cmd("ObsSearch outside")
+  vim.cmd("Obs search outside")
   assert(vim.wait(5000, function() return #errors == 1 end), "bad source was not rejected")
   assert(errors[1]:find("source path", 1, true))
-  vim.cmd("ObsSearch malformed")
+  vim.cmd("Obs search malformed")
   assert(vim.wait(5000, function() return #errors == 2 end), "bad JSON was not rejected")
   assert(errors[2]:find("JSON", 1, true))
   assert(vim.fn.getqflist({ id = 0 }).id == qf_id, "search failure changed quickfix")
 
-  vim.cmd("ObsSearch cancel me")
+  vim.cmd("Obs search cancel me")
   assert(vim.wait(5000, function() return vim.uv.fs_stat(root .. "/.agent-running") ~= nil end), "agent not started")
-  vim.cmd.ObsCancel()
+  vim.cmd.Obs("cancel")
   assert(vim.fn.getqflist({ id = 0 }).id == qf_id)
 
   vim.fn.writefile({ "" }, root .. "/.invalid-overview")
-  vim.cmd.ObsMapRefresh()
+  vim.cmd.Obs("refresh")
   assert(assert(spinner_text(buf, 1)):find("Refreshing map…", 1, true))
   assert(line("c helper"), "refresh hid the old map")
   assert(vim.wait(5000, function() return #errors == 3 end), "bad overview was not rejected")
@@ -180,18 +245,18 @@ local function run()
   assert(vim.deep_equal(vim.fn.readfile(root .. "/.overview-attempts"), { "initial", "retry" }))
   vim.fn.delete(root .. "/.invalid-overview")
 
-  vim.cmd.ObsMapRefresh()
+  vim.cmd.Obs("refresh")
   assert(spinner_text(buf, 1), "refresh spinner did not start")
-  vim.cmd.ObsCancel()
+  vim.cmd.Obs("cancel")
   assert(not spinner_text(buf, 1) and line("c helper"), "cancelled refresh changed the map")
 
-  vim.cmd.ObsMapRefresh()
+  vim.cmd.Obs("refresh")
   assert(vim.wait(5000, function() return line("Application ○") ~= nil end), "refresh did not load")
   assert(not spinner_text(buf, 1), "refresh spinner remained after success")
 
   vim.cmd.bwipeout({ args = { tostring(buf) } })
   obs.setup({ command = { "no-agent-required-to-open-cache" } })
-  vim.cmd.ObsMap()
+  vim.cmd.Obs()
   assert(api.nvim_buf_line_count(0) > 2, "cached map did not load")
   assert(not spinner_text(api.nvim_get_current_buf(), 1), "cached map has a spinner")
   assert(#errors == 3, errors[4])
