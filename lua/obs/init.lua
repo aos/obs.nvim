@@ -71,16 +71,21 @@ local function clear_request(directory)
   end
 end
 
-local function request(directory, prompt, progress, validate, finish, indicator)
+local function request(directory, mode, prompt, progress, validate, finish, indicator)
   if pending[directory] then
     notify("A request is already running. Use :Obs cancel to stop it.", vim.log.levels.WARN)
     return
   end
+  local override = options[mode] or {}
+  local request_options = vim.tbl_extend("force", options, {
+    model = override.model,
+    thinking = override.thinking,
+  })
   local job = {}
   pending[directory] = job
   local function launch(retry_reason)
     local input = retry_reason and prompts.retry(prompt, retry_reason) or prompt
-    local ok, process = pcall(agent.run, directory, input, options, function(value, err, invalid)
+    local ok, process = pcall(agent.run, directory, input, request_options, function(value, err, invalid)
       if pending[directory] ~= job then
         return
       end
@@ -138,7 +143,7 @@ end
 
 local function refresh(directory, previous)
   local status = previous and "Refreshing map…" or "Building map…"
-  request(directory, prompts.overview(data.components(previous)), status,
+  request(directory, "map", prompts.overview(data.components(previous)), status,
     function(value) return data.map(directory, value) end,
     function(graph)
       save_graph(directory, graph)
@@ -170,7 +175,7 @@ function M.expand()
   local components = data.components(graph)
   for _, component in ipairs(components) do
     if component.id == id then
-      request(directory, prompts.details(component, components), "Mapping " .. component.label .. "…",
+      request(directory, "map", prompts.details(component, components), "Mapping " .. component.label .. "…",
         function(value) return data.map(directory, value, graph, id) end,
         function(expanded)
           save_graph(directory, expanded)
@@ -264,7 +269,7 @@ function M.search(question)
       return
     end
     local components = data.components(read_graph(directory))
-    request(directory, prompts.search(input, components, id), "Searching " .. vim.fs.basename(directory) .. "…",
+    request(directory, "search", prompts.search(input, components, id), "Searching " .. vim.fs.basename(directory) .. "…",
       function(value) return data.results(directory, value) end,
       function(items) show_results(directory, items, input) end)
   end

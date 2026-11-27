@@ -18,12 +18,17 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim), add this entry to your plu
   opts = {
     -- model = "provider/model-id", -- Pi default; see `pi --list-models`
     -- thinking = "high",          -- Pi default if omitted
+    -- map = { model = "provider/map-model", thinking = "high" },
+    -- search = { model = "provider/search-model", thinking = "low" },
     -- timeout_ms = 300000,        -- Default: 5 minutes per attempt
     -- command = { "my-agent" },   -- Replaces Pi; ignores model and thinking
     -- Custom commands take the prompt as the last argument and print JSON to stdout.
   },
 },
 ```
+
+`map` applies to builds, refreshes, and expansions. `search` applies to `:Obs search`.
+Each field falls back to the top-level option, then to Pi's default.
 
 ## Usage
 

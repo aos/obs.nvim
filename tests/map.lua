@@ -19,7 +19,22 @@ local function run()
   assert(not pcall(vim.cmd.Obs, "unknown"))
   assert(not pcall(vim.cmd.Obs, "refresh extra"))
   local command = { vim.v.progpath, "--headless", "-u", "NONE", "-l", fake }
+  local agent = require("obs.agent")
+  local run_agent = agent.run
+  local requests = {}
+  agent.run = function(directory, prompt, opts, callback)
+    requests[#requests + 1] = { model = opts.model, thinking = opts.thinking }
+    return run_agent(directory, prompt, opts, callback)
+  end
   obs.setup({ command = command })
+  local config = {
+    command = command,
+    model = "provider/default-model",
+    thinking = "medium",
+    map = { model = "provider/map-model", thinking = "high" },
+    search = { thinking = "off" },
+  }
+  local map_options = { model = "provider/map-model", thinking = "high" }
 
   local errors = {}
   vim.notify = function(message, level)
@@ -45,6 +60,7 @@ local function run()
   vim.fn.writefile(legacy_lines, legacy)
 
   vim.cmd.Obs()
+  assert(vim.deep_equal(requests[#requests], {}), "unexpected model defaults")
   local buf = api.nvim_get_current_buf()
   local heading = "OBS  My Repo"
   assert(api.nvim_buf_get_lines(buf, 0, 1, false)[1] == heading .. "   ? help")
@@ -66,7 +82,7 @@ local function run()
   check_retry_hint()
   errors = {}
 
-  obs.setup({ command = command })
+  obs.setup(config)
   vim.fn.writefile({ "" }, root .. "/.repair-overview")
   vim.cmd.Obs()
   assert(api.nvim_buf_line_count(buf) == 1, "retry hint is visible after restarting the build")
@@ -84,6 +100,8 @@ local function run()
   assert(vim.deep_equal(vim.fn.readfile(legacy), legacy_lines), "legacy cache was changed")
   assert(#errors == 0, errors[1])
   assert(vim.deep_equal(vim.fn.readfile(root .. "/.overview-attempts"), { "initial", "repair" }))
+  assert(vim.deep_equal(requests[#requests - 1], map_options), "build did not use map options")
+  assert(vim.deep_equal(requests[#requests], map_options), "retry did not use map options")
   vim.fn.delete(root .. "/.repair-overview")
   vim.fn.delete(root .. "/.overview-attempts")
   local function line(fragment)
@@ -136,7 +154,7 @@ local function run()
   }, function() key("?") end)
 
   local app = assert(line("Application ○"))
-  local config = assert(line("Configuration ○"))
+  local config_row = assert(line("Configuration ○"))
   assert(api.nvim_buf_get_lines(buf, app - 1, app, false)[1] == "Application ○    src")
   local highlight_ns = assert(api.nvim_get_namespaces()["obs.highlight"])
   local function highlights(lnum)
@@ -157,7 +175,7 @@ local function run()
   goto_line(relationship)
   check_hover({ "uses Configuration", "Loads configuration for the application", "Source: src/main.zig:3" })
   key("<C-]>")
-  assert(api.nvim_win_get_cursor(0)[1] == config)
+  assert(api.nvim_win_get_cursor(0)[1] == config_row)
   key("<C-t>")
   assert(api.nvim_win_get_cursor(0)[1] == relationship)
 
@@ -181,9 +199,10 @@ local function run()
   errors = {}
   vim.fn.delete(root .. "/.slow-details")
 
-  obs.setup({ command = command })
+  obs.setup(config)
   vim.fn.writefile({ "" }, root .. "/.retry-details")
   key("ge")
+  assert(vim.deep_equal(requests[#requests], map_options), "expansion did not use map options")
   assert(vim.wait(5000, function() return vim.uv.fs_stat(root .. "/.retry-running") ~= nil end), "details retry did not start")
   assert(spinner(), "spinner did not stay active during the retry")
   assert(vim.wait(5000, function() return line("c helper") or #errors > 0 end), "component did not expand")
@@ -219,6 +238,8 @@ local function run()
   local original_snacks = package.loaded.snacks
   package.loaded.snacks = {}
   vim.cmd(search)
+  assert(vim.deep_equal(requests[#requests], { model = config.model, thinking = "off" }),
+    "search did not override thinking and inherit the model")
   assert(vim.wait(5000, function() return vim.bo.buftype == "quickfix" or #errors > 0 end), "search did not open")
   assert(#errors == 0, errors[1])
   local items = vim.fn.getqflist()
@@ -229,7 +250,10 @@ local function run()
 
   local picker
   package.loaded.snacks = { picker = { pick = function(opts) picker = opts end } }
+  obs.setup(vim.tbl_extend("force", config, { search = { model = "provider/search-model" } }))
   vim.cmd(search)
+  assert(vim.deep_equal(requests[#requests], { model = "provider/search-model", thinking = config.thinking }),
+    "search did not override the model and inherit thinking")
   assert(vim.wait(5000, function() return picker or #errors > 0 end), "picker did not open")
   package.loaded.snacks = original_snacks
   assert(#errors == 0, errors[1])
@@ -267,6 +291,7 @@ local function run()
   vim.fn.delete(root .. "/.invalid-overview")
 
   vim.cmd.Obs("refresh")
+  assert(vim.deep_equal(requests[#requests], map_options), "refresh did not use map options")
   assert(spinner_text(buf, 1), "refresh spinner did not start")
   vim.cmd.Obs("cancel")
   assert(not spinner_text(buf, 1) and line("c helper"), "cancelled refresh changed the map")
