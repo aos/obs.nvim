@@ -46,6 +46,7 @@ Each field falls back to the top-level option, then to Pi's default.
 | `Ctrl-]` / `Ctrl-T` | Follow link / go back |
 | `gf` / `gF` | Open source file / jump to exact line |
 | `:Obs search <question>` | Search in Snacks or quickfix; `K` shows a Snacks result note, `gm` reveals a mapped hit |
+| `:Obs history` | Reopen recent searches without Pi; `:Obs history clear` clears them |
 | `:Obs refresh` | Keep the old map visible until the new overview is ready |
 | `:Obs cancel` | Cancel request |
 
@@ -53,6 +54,6 @@ Links: `c` calls, `u` uses, `r` references, `i` imports.
 
 `:Obs search` uses the cached map as a hint, not a limit.
 
-Maps live in Neovim's cache under `obs/<parent>-<repo>-<hash>.json`.
+Maps and the last 20 successful searches per repo are saved in Neovim's cache under `obs/`. Saved line numbers can drift.
 
 Pi uses read-only tools, not a sandbox. Your model provider receives code Pi reads.

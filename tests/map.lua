@@ -13,7 +13,8 @@ local function run()
   vim.opt.runtimepath:prepend(vim.fn.getcwd())
   vim.cmd.cd(root)
   vim.cmd.runtime("plugin/obs.lua")
-  assert(vim.deep_equal(vim.fn.getcompletion("Obs ", "cmdline"), { "cancel", "expand", "refresh", "search" }))
+  assert(vim.deep_equal(vim.fn.getcompletion("Obs ", "cmdline"), { "cancel", "expand", "history", "refresh", "search" }))
+  assert(vim.deep_equal(vim.fn.getcompletion("Obs history cl", "cmdline"), { "clear" }))
   assert(vim.deep_equal(vim.fn.getcompletion("Obs re", "cmdline"), { "refresh" }))
   assert(#vim.fn.getcompletion("Obs search ", "cmdline") == 0)
   assert(not pcall(vim.cmd.Obs, "unknown"))
@@ -149,6 +150,7 @@ local function run()
     "r references  ·  i imports",
     "",
     ":Obs search  Ask about the repo",
+    ":Obs history Reopen saved searches",
     ":Obs refresh Rebuild the overview",
     ":Obs cancel  Stop the current request",
   }, function() key("?") end)
@@ -251,7 +253,7 @@ local function run()
   local picker
   package.loaded.snacks = { picker = { pick = function(opts) picker = opts end } }
   obs.setup(vim.tbl_extend("force", config, { search = { model = "provider/search-model" } }))
-  vim.cmd(search)
+  vim.cmd("Obs search where is the helper defined?")
   assert(vim.deep_equal(requests[#requests], { model = "provider/search-model", thinking = config.thinking }),
     "search did not override the model and inherit thinking")
   assert(vim.wait(5000, function() return picker or #errors > 0 end), "picker did not open")
@@ -279,6 +281,30 @@ local function run()
   assert(vim.wait(5000, function() return vim.uv.fs_stat(root .. "/.agent-running") ~= nil end), "agent not started")
   vim.cmd.Obs("cancel")
   assert(vim.fn.getqflist({ id = 0 }).id == qf_id)
+
+  local history_path = cache:gsub("%.json$", "-history.json")
+  local saved = vim.json.decode(table.concat(vim.fn.readfile(history_path), "\n"))
+  assert(#saved == 2, "failed or cancelled searches were saved")
+  assert(saved[1].query == "where is the helper defined?" and saved[2].query == question)
+  assert(saved[2].results[1].location.path == "src/main.zig")
+
+  local select = vim.ui.select
+  local before_history = #requests
+  local history_picker
+  package.loaded.snacks = { picker = { pick = function(opts) history_picker = opts end } }
+  vim.ui.select = function(entries, opts, on_choice)
+    assert(vim.deep_equal(entries, saved))
+    assert(opts.format_item(entries[2]) == question .. " (1 hits)")
+    on_choice(entries[2])
+  end
+  vim.cmd.Obs("history")
+  vim.ui.select = select
+  package.loaded.snacks = original_snacks
+  assert(#requests == before_history, "history called the agent")
+  assert(history_picker.title == "Obs search: " .. question)
+  assert(vim.deep_equal(history_picker.finder(), hits), "saved results did not reopen")
+  vim.cmd.Obs("history clear")
+  assert(not vim.uv.fs_stat(history_path) and vim.uv.fs_stat(cache), "clear did not preserve the map")
 
   vim.fn.writefile({ "" }, root .. "/.invalid-overview")
   vim.cmd.Obs("refresh")

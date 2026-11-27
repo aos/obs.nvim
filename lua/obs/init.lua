@@ -26,32 +26,46 @@ local function cache_path(directory)
   return vim.fn.stdpath("cache") .. "/obs/" .. name .. "-" .. hash .. ".json"
 end
 
-local function read_graph(directory)
-  local file = io.open(cache_path(directory), "rb")
+local function read_json(path)
+  local file = io.open(path, "rb")
   if not file then
     return
   end
   local raw = file:read("*a")
   file:close()
-  local ok, graph = pcall(vim.json.decode, raw)
-  if ok and type(graph) == "table" and graph.version == data.version
+  local ok, value = pcall(vim.json.decode, raw)
+  if ok and type(value) == "table" then
+    return value
+  end
+end
+
+local function read_graph(directory)
+  local graph = read_json(cache_path(directory))
+  if graph and graph.version == data.version
       and type(graph.nodes) == "table" and type(graph.edges) == "table" then
     return graph
   end
 end
 
-local function save_graph(directory, graph)
-  local cache = cache_path(directory)
-  vim.fn.mkdir(vim.fs.dirname(cache), "p", 448)
-  local fd, tmp = vim.uv.fs_mkstemp(vim.fs.dirname(cache) .. "/index-XXXXXX")
+local function write_json(path, value)
+  local encoded = vim.json.encode(value)
+  local parent = vim.fs.dirname(path)
+  vim.fn.mkdir(parent, "p", 448)
+  local fd, tmp = vim.uv.fs_mkstemp(parent .. "/index-XXXXXX")
   if not fd then
-    error("Could not create a temporary map", 0)
+    return false
   end
-  local encoded = vim.json.encode(graph)
   local bytes = vim.uv.fs_write(fd, encoded, 0)
   local closed = vim.uv.fs_close(fd)
-  if bytes ~= #encoded or not closed or not vim.uv.fs_rename(tmp, cache) then
+  if bytes ~= #encoded or not closed or not vim.uv.fs_rename(tmp, path) then
     vim.uv.fs_unlink(tmp)
+    return false
+  end
+  return true
+end
+
+local function save_graph(directory, graph)
+  if not write_json(cache_path(directory), graph) then
     error("Could not save the map", 0)
   end
   map.update(directory, graph)
@@ -262,6 +276,79 @@ local function show_results(directory, items, query)
   })
 end
 
+local function history_path(directory)
+  return (cache_path(directory):gsub("%.json$", "-history.json"))
+end
+
+local function read_history(path)
+  local entries = read_json(path)
+  if not entries or not vim.islist(entries) then
+    return {}
+  end
+  return vim.tbl_filter(function(entry)
+    return type(entry) == "table" and type(entry.query) == "string"
+      and type(entry.results) == "table" and vim.islist(entry.results)
+  end, entries)
+end
+
+local function save_search(directory, query, items)
+  local path = history_path(directory)
+  local entries = read_history(path)
+  local results = {}
+  for _, item in ipairs(items) do
+    results[#results + 1] = {
+      location = { path = vim.fs.relpath(directory, item.filename), line = item.lnum },
+      note = item.text,
+    }
+  end
+  table.insert(entries, 1, { query = query, results = results })
+  for i = #entries, 21, -1 do
+    entries[i] = nil
+  end
+  return write_json(path, entries)
+end
+
+function M.history(action)
+  local directory = root()
+  local path = history_path(directory)
+  if action == "clear" then
+    local ok, _, code = vim.uv.fs_unlink(path)
+    if not ok and code ~= "ENOENT" then
+      notify("Could not clear search history", vim.log.levels.ERROR)
+    else
+      notify("Search history cleared")
+    end
+    return
+  end
+
+  local entries = read_history(path)
+  if #entries == 0 then
+    notify("No search history for this repo")
+    return
+  end
+  vim.ui.select(entries, {
+    prompt = "Obs search history",
+    format_item = function(entry)
+      return ("%s (%d hits)"):format(vim.fn.strtrans(entry.query), #entry.results)
+    end,
+  }, function(entry)
+    if not entry then
+      return
+    end
+    local items = {}
+    for _, result in ipairs(entry.results) do
+      local valid, hits = pcall(data.results, directory, { results = { result } })
+      if valid then
+        items[#items + 1] = hits[1]
+      end
+    end
+    if #items < #entry.results then
+      notify(("Skipped %d unavailable saved hits"):format(#entry.results - #items), vim.log.levels.WARN)
+    end
+    show_results(directory, items, entry.query)
+  end)
+end
+
 function M.search(question)
   local directory, id = root(), map.component()
   local function start(input)
@@ -271,7 +358,13 @@ function M.search(question)
     local components = data.components(read_graph(directory))
     request(directory, "search", prompts.search(input, components, id), "Searching " .. vim.fs.basename(directory) .. "…",
       function(value) return data.results(directory, value) end,
-      function(items) show_results(directory, items, input) end)
+      function(items)
+        local ok, saved = pcall(save_search, directory, input, items)
+        if not ok or not saved then
+          notify("Could not save search history", vim.log.levels.WARN)
+        end
+        show_results(directory, items, input)
+      end)
   end
   if question and question ~= "" then
     start(question)

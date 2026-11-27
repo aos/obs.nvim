@@ -361,6 +361,7 @@ local function show_help()
     "r references  ·  i imports",
     "",
     ":Obs search  Ask about the repo",
+    ":Obs history Reopen saved searches",
     ":Obs refresh Rebuild the overview",
     ":Obs cancel  Stop the current request",
   }, "plaintext", { border = "rounded", focus = false })
