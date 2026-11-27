@@ -46,6 +46,10 @@ local function run()
 
   vim.cmd.Obs()
   local buf = api.nvim_get_current_buf()
+  local heading = "OBS  My Repo"
+  assert(api.nvim_buf_get_lines(buf, 0, 1, false)[1] == heading .. "   ? help")
+  local mark = api.nvim_buf_get_extmark_by_id(buf, spinner_ns, 1, { details = true })
+  assert(mark[2] == #heading and mark[3].virt_text_pos == "inline")
   local function check_retry_hint()
     assert(not spinner_text(buf, 1), "build spinner remained")
     local hint = api.nvim_buf_get_lines(buf, 1, 2, false)[1]
@@ -113,6 +117,23 @@ local function run()
     end
     error("hover did not open")
   end
+
+  check_hover({
+    "Obs map",
+    "",
+    "ge          Map component details",
+    "zo / zc     Open / close fold",
+    "K           Inspect row",
+    "Ctrl-] / Ctrl-T  Follow link / go back",
+    "gf / gF     Open file / jump to line",
+    "",
+    "○ unmapped  ·  c calls  ·  u uses",
+    "r references  ·  i imports",
+    "",
+    ":Obs search  Ask about the repo",
+    ":Obs refresh Rebuild the overview",
+    ":Obs cancel  Stop the current request",
+  }, function() key("?") end)
 
   local app = assert(line("Application ○"))
   local config = assert(line("Configuration ○"))

@@ -58,7 +58,8 @@ local function render(root, graph, building)
     return row
   end
 
-  append("OBS  " .. vim.fs.basename(root) .. "  [agent map]")
+  local heading = "OBS  " .. vim.fs.basename(root)
+  append(heading .. "   ? help", { progress_col = #vim.fn.strtrans(heading) })
   if not graph then
     if not building then
       append("No saved map. Run :Obs refresh to retry.")
@@ -257,10 +258,10 @@ function M.spinner(root, indicator, frame)
     apply(state, nil)
   end
   if header then
-    api.nvim_buf_set_extmark(state.buf, progress_ns, 0, 0, {
+    api.nvim_buf_set_extmark(state.buf, progress_ns, 0, state.rows[1].progress_col, {
       id = 1,
-      virt_text = { { "  " .. frame .. " " .. header, "DiagnosticInfo" } },
-      virt_text_pos = "eol",
+      virt_text = { { "   " .. frame .. " " .. header, "DiagnosticInfo" } },
+      virt_text_pos = "inline",
     })
     return
   end
@@ -346,6 +347,25 @@ local function inspect()
   vim.lsp.util.open_floating_preview(lines, "plaintext", { border = "rounded", focus = false })
 end
 
+local function show_help()
+  vim.lsp.util.open_floating_preview({
+    "Obs map",
+    "",
+    "ge          Map component details",
+    "zo / zc     Open / close fold",
+    "K           Inspect row",
+    "Ctrl-] / Ctrl-T  Follow link / go back",
+    "gf / gF     Open file / jump to line",
+    "",
+    "○ unmapped  ·  c calls  ·  u uses",
+    "r references  ·  i imports",
+    "",
+    ":Obs search  Ask about the repo",
+    ":Obs refresh Rebuild the overview",
+    ":Obs cancel  Stop the current request",
+  }, "plaintext", { border = "rounded", focus = false })
+end
+
 local function create(root)
   local buf = api.nvim_create_buf(false, true)
   local state = { root = root, buf = buf, rows = {} }
@@ -358,6 +378,7 @@ local function create(root)
   vim.keymap.set("n", "gf", function() source(false) end, { buffer = buf, desc = "Open source file" })
   vim.keymap.set("n", "gF", function() source(true) end, { buffer = buf, desc = "Jump to source location" })
   vim.keymap.set("n", "K", inspect, { buffer = buf, desc = "Inspect map row" })
+  vim.keymap.set("n", "?", show_help, { buffer = buf, desc = "Show map help" })
   api.nvim_create_autocmd("BufWinEnter", { buffer = buf, callback = window_options })
   api.nvim_create_autocmd("BufWipeout", {
     buffer = buf, once = true,

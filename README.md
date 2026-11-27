@@ -37,6 +37,7 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim), add this entry to your plu
 | `:Obs expand` / `ge` | Map component details (`○` = unmapped) |
 | `zo` / `zc` | Open / close fold |
 | `K` | Inspect row |
+| `?` | Show map keys and symbols |
 | `Ctrl-]` / `Ctrl-T` | Follow link / go back |
 | `gf` / `gF` | Open source file / jump to exact line |
 | `:Obs search <question>` | Search in Snacks or quickfix; `K` shows a Snacks result note, `gm` reveals a mapped hit |
