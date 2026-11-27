@@ -47,6 +47,31 @@ function M.components(graph)
   return components
 end
 
+local function retain_details(graph, previous, nodes)
+  local matching, retained = {}, {}
+  for _, old in ipairs(previous.nodes) do
+    local component = nodes[old.id]
+    if old.kind == "component" and component and component.location.path == old.location.path then
+      matching[old.id] = true
+      if old.expanded then
+        component.expanded = true
+        component.details_stale = true
+      end
+    end
+  end
+  for _, node in ipairs(previous.nodes) do
+    if node.kind == "symbol" and matching[node.parent] and not nodes[node.id] then
+      retained[node.id] = true
+      graph.nodes[#graph.nodes + 1] = node
+    end
+  end
+  for _, edge in ipairs(previous.edges) do
+    if retained[edge.from] and (not edge.to or retained[edge.to]) then
+      graph.edges[#graph.edges + 1] = edge
+    end
+  end
+end
+
 function M.map(root, value, previous, selected)
   schema.validate(selected and schema.details or schema.overview, value)
   local location = locations(root)
@@ -114,10 +139,14 @@ function M.map(root, value, previous, selected)
       if not nodes[node.id] and (not selected_symbols[node.id] or referenced[node.id]) then
         if node.id == selected then
           node = vim.tbl_extend("force", node, { expanded = true })
+          node.details_stale = nil
         end
         next_graph.nodes[#next_graph.nodes + 1] = node
       end
     end
+  end
+  if not selected and previous then
+    retain_details(next_graph, previous, nodes)
   end
   return next_graph
 end

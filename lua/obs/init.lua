@@ -158,7 +158,7 @@ end
 local function refresh(directory, previous)
   local status = previous and "Refreshing map…" or "Building map…"
   request(directory, "map", prompts.overview(data.components(previous)), status,
-    function(value) return data.map(directory, value) end,
+    function(value) return data.map(directory, value, previous) end,
     function(graph)
       save_graph(directory, graph)
       notify("Map ready")

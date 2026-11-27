@@ -47,7 +47,7 @@ Each field falls back to the top-level option, then to Pi's default.
 | `gf` / `gF` | Open source file / jump to exact line |
 | `:Obs search <question>` | Search in Snacks or quickfix; `K` shows a Snacks result note, `gm` reveals a mapped hit |
 | `:Obs history` | Reopen recent searches without Pi; `:Obs history clear` clears them |
-| `:Obs refresh` | Keep the old map visible until the new overview is ready |
+| `:Obs refresh` | Rebuild the overview; keep matching details (`~` = may be stale; `ge` updates) |
 | `:Obs cancel` | Cancel request |
 
 Links: `c` calls, `u` uses, `r` references, `i` imports.

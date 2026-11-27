@@ -101,6 +101,8 @@ local function render(root, graph, building)
     if node.kind == "component" then
       if not node.expanded then
         status = " ○"
+      elseif node.details_stale then
+        status = " ~"
       elseif #nested == 0 then
         status = "  [no symbols found]"
       end
@@ -359,6 +361,7 @@ local function show_help()
     "",
     "○ unmapped  ·  c calls  ·  u uses",
     "r references  ·  i imports",
+    "~ details may be stale; ge to update",
     "",
     ":Obs search  Ask about the repo",
     ":Obs history Reopen saved searches",

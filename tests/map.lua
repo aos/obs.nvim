@@ -148,6 +148,7 @@ local function run()
     "",
     "○ unmapped  ·  c calls  ·  u uses",
     "r references  ·  i imports",
+    "~ details may be stale; ge to update",
     "",
     ":Obs search  Ask about the repo",
     ":Obs history Reopen saved searches",
@@ -322,9 +323,17 @@ local function run()
   vim.cmd.Obs("cancel")
   assert(not spinner_text(buf, 1) and line("c helper"), "cancelled refresh changed the map")
 
+  goto_line(assert(line("c helper")))
   vim.cmd.Obs("refresh")
-  assert(vim.wait(5000, function() return line("Application ○") ~= nil end), "refresh did not load")
+  assert(vim.wait(5000, function() return line("Application ~") ~= nil end), "refresh did not retain expansion")
   assert(not spinner_text(buf, 1), "refresh spinner remained after success")
+  local retained_call = assert(line("c helper"))
+  assert(vim.fn.foldclosed(retained_call) == -1, "refresh closed the call fold")
+  assert(api.nvim_win_get_cursor(0)[1] == retained_call, "refresh moved the cursor")
+
+  key("ge")
+  assert(vim.wait(5000, function() return not line("Application ~") end), "expansion did not clear stale marker")
+  assert(line("c helper"), "expansion lost the call")
 
   vim.cmd.bwipeout({ args = { tostring(buf) } })
   obs.setup({ command = { "no-agent-required-to-open-cache" } })
